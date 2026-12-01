@@ -87,12 +87,13 @@ class ReadingIngest:
 
         return self._to_dto(saved_reading)
 
-    def ingest_mqtt(
+    def ingest_payload(
         self,
         device_id: UUID,
         payload: dict,
+        source: str,
     ) -> ReadingDto:
-        """MQTT translation: raw payload -> Reading -> record()."""
+        """Device HTTP / MQTT: raw payload -> Phase 5 translator -> record()."""
         device = self._db.get(DeviceRow, device_id)
 
         if device is None:
@@ -104,6 +105,7 @@ class ReadingIngest:
         reading = MqttSensorAdapter().translate(
             self._to_domain_device(device),
             payload,
+            source=source,
         )
 
         return self.record(device_id, reading)

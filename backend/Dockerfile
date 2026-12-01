@@ -8,7 +8,7 @@ COPY alembic ./alembic
 COPY alembic.ini ./
 COPY tests ./tests
 
-RUN pip install --no-cache-dir -e ".[dev]"
+RUN pip install --no-cache-dir -e ".[dev, mqtt]"
 
 ENV PYTHONPATH=/app/src
 

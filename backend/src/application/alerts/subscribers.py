@@ -11,7 +11,13 @@ from domain.events.events import (
 )
 from infrastructure.persistence.alert_repository import AlertRepository
 from infrastructure.persistence.models import ZoneRow
-
+from domain.events.events import (
+    ActuatorStateChanged,
+    AlertCreated,
+    CommandFailed,
+    ReadingCreated,
+    ThresholdCrossed,
+)
 
 SessionFactory = Callable[[], Session]
 
@@ -51,8 +57,13 @@ class MoistureThresholdSubscriber:
 class AlertPersistenceSubscriber:
     """The ONLY place that writes to the alerts table."""
 
-    def __init__(self, session_factory: SessionFactory) -> None:
+    def __init__(
+        self,
+        session_factory: SessionFactory,
+        bus: EventBus | None = None,
+    ) -> None:
         self._session_factory = session_factory
+        self._bus = bus
 
     def on_threshold(self, event: ThresholdCrossed) -> None:
         self._save(
@@ -90,6 +101,21 @@ class AlertPersistenceSubscriber:
     def _save(self, **fields) -> None:
         db = self._session_factory()
         try:
-            AlertRepository(db).add(**fields)
+            row = AlertRepository(db).add(**fields)
+            created = AlertCreated(
+                id=row.id,
+                location_id=row.location_id,
+                zone_id=row.zone_id,
+                device_id=row.device_id,
+                severity=row.severity,
+                message=row.message,
+                event_type=row.event_type,
+                status=row.status,
+                created_at=row.created_at,
+            )
         finally:
             db.close()
+
+        # Announce AFTER the row is saved; the WebSocket only forwards it.
+        if self._bus is not None:
+            self._bus.publish(created)

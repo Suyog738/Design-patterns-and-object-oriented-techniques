@@ -39,3 +39,15 @@ class ActuatorStateChanged:
     zone_id: UUID | None
     previous_state: str
     state: str
+
+@dataclass(frozen=True)
+class AlertCreated:
+    id: UUID
+    location_id: UUID | None
+    zone_id: UUID | None
+    device_id: UUID | None
+    severity: str
+    message: str
+    event_type: str
+    status: str
+    created_at: datetime

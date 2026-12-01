@@ -19,7 +19,7 @@ import OverviewPanel from "../components/OverviewPanel";
 import ExecutionLog from "../components/ExecutionLog";
 import CommandPanel from "../components/commands/CommandPanel";
 import EventFeed from "../components/alerts/EventFeed";
-
+import { subscribeToEvents, useConnectionStatus } from "../services/realtime";
 
 
 export default function DashboardPage() {
@@ -61,6 +61,24 @@ export default function DashboardPage() {
   const [devicesLoading, setDevicesLoading] = useState(true);
   const [provisioning, setProvisioning] = useState(false);
   const [deviceError, setDeviceError] = useState("");
+
+    const live = useConnectionStatus() === "connected";
+
+  // Apply every reading.created frame to its sensor card.
+  useEffect(
+    () =>
+      subscribeToEvents((event) => {
+        if (event.type !== "reading.created") return;
+
+        const { device_id, value, unit, source, recorded_at } = event.payload;
+
+        setReadings((current) => ({
+          ...current,
+          [device_id]: { device_id, value, unit, source, recorded_at },
+        }));
+      }),
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -116,7 +134,7 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (sensors.length === 0) {
+    if (sensors.length === 0 || live) {
       return;
     }
 
@@ -167,7 +185,7 @@ export default function DashboardPage() {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [sensors]);
+  }, [sensors, live]);
 
   useEffect(() => {
     let cancelled = false;

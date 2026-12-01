@@ -5,7 +5,7 @@ from domain.sensors.reading import Reading
 
 
 class MqttSensorAdapter:
-    def translate(self, device: Device, payload: dict) -> Reading:
+    def translate(self, device: Device, payload: dict, source: str = "mqtt") -> Reading:
         if "value" not in payload:
             raise ValueError("MQTT payload is missing 'value'.")
 
@@ -16,6 +16,6 @@ class MqttSensorAdapter:
             device_id=device.id,
             value=float(payload["value"]),
             unit=str(payload["unit"]),
-            source="mqtt",
+            source=source,
             recorded_at=datetime.now(timezone.utc),
         )

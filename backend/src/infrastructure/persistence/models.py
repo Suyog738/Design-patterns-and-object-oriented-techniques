@@ -417,3 +417,6 @@ class AlertRow(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    __table_args__ = (
+        Index("ix_alerts_location_created_at", "location_id", "created_at"),
+    )

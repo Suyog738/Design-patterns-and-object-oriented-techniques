@@ -8,7 +8,7 @@ def test_idle_to_running_allowed():
     context = ActuatorContext(ActuatorState.IDLE)
     context.transition("running")
     assert context.state == ActuatorState.RUNNING
-    assert context.allowed_commands() == ["stop_pump"]
+    assert context.allowed_commands() == ["stop_pump", "set_light_level"]
 
 
 def test_running_to_maintenance_rejected():

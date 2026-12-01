@@ -25,6 +25,12 @@ from infrastructure.persistence.models import DeviceRow
 from application.actuators.transition_service import ActuatorTransitionService
 from composition import get_event_bus
 from domain.events.bus import EventBus
+import logging
+
+from application.readings.dto import ReadingDto
+from application.readings.service import ReadingIngest
+from infrastructure.mqtt.config_publisher import publish_sampling_config
+from infrastructure.settings import settings
 
 
 router = APIRouter(
@@ -32,6 +38,7 @@ router = APIRouter(
     tags=["devices"],
 )
 
+logger = logging.getLogger(__name__)
 
 class DeviceDto(BaseModel):
     id: UUID
@@ -54,6 +61,21 @@ class SamplingUpdateRequest(BaseModel):
 class TransitionRequest(BaseModel):
     target: str
 
+class DeviceSamplingDto(BaseModel):
+    device_id: UUID
+    protocol: str
+    sampling_interval_seconds: int
+    tracking_enabled: bool
+
+
+class DeviceReadingRequest(BaseModel):
+    value: float
+    unit: str
+
+
+class DeviceReadingAck(BaseModel):
+    stored: bool
+    reading: ReadingDto | None = None
 
 def device_to_dto(
     device: Device,
@@ -281,7 +303,15 @@ def update_sampling(
 
     db.commit()
     db.refresh(device)
-
+    
+    protocol = (device.default_config or {}).get("protocol")
+    if protocol == "mqtt" and settings.mqtt_broker_url:
+        publish_sampling_config(
+            settings.mqtt_broker_url,
+            device.id,
+            device.sampling_interval_seconds,
+            device.tracking_enabled,
+        )
     domain_device = Device(
         id=device.id,
         device_type=device.device_type,
@@ -294,3 +324,58 @@ def update_sampling(
     )
 
     return device_to_dto(domain_device)
+
+@router.get(
+    "/{device_id}/sampling",
+    response_model=DeviceSamplingDto,
+)
+def get_sampling(
+    device_id: UUID,
+    db: Session = Depends(get_db),
+) -> DeviceSamplingDto:
+    device = db.get(DeviceRow, device_id)
+
+    if device is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Device not found.",
+        )
+
+    if device.role != "sensor":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Sampling settings only exist for sensors.",
+        )
+
+    return DeviceSamplingDto(
+        device_id=device.id,
+        protocol=(device.default_config or {}).get("protocol", "simulation"),
+        sampling_interval_seconds=device.sampling_interval_seconds,
+        tracking_enabled=device.tracking_enabled,
+    )
+
+
+@router.post(
+    "/{device_id}/readings",
+    response_model=DeviceReadingAck,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def post_device_reading(
+    device_id: UUID,
+    request: DeviceReadingRequest,
+    db: Session = Depends(get_db),
+    bus: EventBus = Depends(get_event_bus),
+) -> DeviceReadingAck:
+    """A physical device pushes a reading. The route never publishes itself."""
+    try:
+        reading = ReadingIngest(db, bus).ingest_payload(
+            device_id,
+            request.model_dump(),
+            source="http",
+        )
+    except ValueError as exc:
+        # Unknown device / not a sensor / bad payload: log and drop.
+        logger.warning("Dropped HTTP reading for %s: %s", device_id, exc)
+        return DeviceReadingAck(stored=False)
+
+    return DeviceReadingAck(stored=True, reading=reading)

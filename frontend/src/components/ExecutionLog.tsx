@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  applyActuatorCommand,
   fetchActuatorExecutions,
   fetchDevices,
   type ActuatorExecutionDto,
@@ -10,22 +9,17 @@ import {
 export default function ExecutionLog() {
   const [executions, setExecutions] = useState<ActuatorExecutionDto[]>([]);
   const [actuators, setActuators] = useState<DeviceDto[]>([]);
-  const [deviceId, setDeviceId] = useState("");
-  const [command, setCommand] = useState("start_pump");
   const [loading, setLoading] = useState(true);
-  const [applying, setApplying] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
 
   async function loadExecutions() {
     try {
       setLoading(true);
+      setError("");
       setExecutions(await fetchActuatorExecutions(20));
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to load execution log.",
+        err instanceof Error ? err.message : "Failed to load execution log.",
       );
     } finally {
       setLoading(false);
@@ -35,66 +29,27 @@ export default function ExecutionLog() {
   useEffect(() => {
     let cancelled = false;
 
-    async function loadInitialData() {
-      try {
-        const [devices, initialExecutions] = await Promise.all([
-          fetchDevices(),
-          fetchActuatorExecutions(20),
-        ]);
-
+    Promise.all([fetchDevices(), fetchActuatorExecutions(20)])
+      .then(([devices, initialExecutions]) => {
         if (cancelled) return;
-
-        const onlyActuators = devices.filter(
-          (device) => device.role === "actuator",
-        );
-
-        setActuators(onlyActuators);
-        setDeviceId(onlyActuators[0]?.id ?? "");
+        setActuators(devices.filter((d) => d.role === "actuator"));
         setExecutions(initialExecutions);
-      } catch (err) {
+      })
+      .catch((err) => {
         if (!cancelled) {
           setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load execution log.",
+            err instanceof Error ? err.message : "Failed to load execution log.",
           );
         }
-      } finally {
+      })
+      .finally(() => {
         if (!cancelled) setLoading(false);
-      }
-    }
-
-    void loadInitialData();
+      });
 
     return () => {
       cancelled = true;
     };
   }, []);
-
-
-  async function handleApply() {
-    if (!deviceId) {
-      setError("Select an actuator first.");
-      return;
-    }
-
-    setApplying(true);
-    setError("");
-    setMessage("");
-
-    try {
-      await applyActuatorCommand(deviceId, command.trim());
-      setMessage("Command applied.");
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to apply command.",
-      );
-    } finally {
-      setApplying(false);
-      // Blocked attempts are logged too, so always refresh.
-      await loadExecutions();
-    }
-  }
 
   function deviceName(id: string): string {
     return (
@@ -111,10 +66,9 @@ export default function ExecutionLog() {
             Actuator Execution Log
           </h3>
           <p className="mt-1 text-sm text-slate-500">
-            Every apply attempt passes through logging → max run time →
-            simulation adapter. The command itself is not validated in this
-            phase. A successful row has an empty message; a blocked row shows
-            the policy that stopped it.
+            Every command that passes the state guard in Controls goes through
+            logging → max run time → simulation adapter. Rejected commands never
+            reach the port, so they only appear in the command history.
           </p>
         </div>
 
@@ -128,76 +82,15 @@ export default function ExecutionLog() {
         </button>
       </div>
 
-      <div className="mt-5 grid gap-4 md:grid-cols-3">
-        <div>
-          <label
-            htmlFor="execution-device"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
-          >
-            Actuator
-          </label>
-          <select
-            id="execution-device"
-            value={deviceId}
-            onChange={(event) => setDeviceId(event.target.value)}
-            disabled={actuators.length === 0}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-          >
-            <option value="">
-              {actuators.length === 0
-                ? "No actuators found"
-                : "Select actuator"}
-            </option>
-            {actuators.map((device) => (
-              <option key={device.id} value={device.id}>
-                {device.display_name} ({device.state ?? "unknown"})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label
-            htmlFor="execution-command"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
-          >
-            Command
-          </label>
-          <input
-            id="execution-command"
-            value={command}
-            onChange={(event) => setCommand(event.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
-          />
-        </div>
-
-        <div className="flex items-end">
-          <button
-            type="button"
-            onClick={handleApply}
-            disabled={!deviceId || !command.trim() || applying}
-            className="w-full rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-          >
-            {applying ? "Applying..." : "Apply"}
-          </button>
-        </div>
-      </div>
-
       {error && (
         <p role="alert" className="mt-4 text-sm text-red-600">
           {error}
         </p>
       )}
 
-      {message && (
-        <p role="status" className="mt-4 text-sm text-emerald-700">
-          {message}
-        </p>
-      )}
-
       {!loading && executions.length === 0 ? (
         <p className="mt-6 rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
-          No executions yet. Apply a command to an actuator to see it here.
+          No executions yet. Send a command from Controls to see it here.
         </p>
       ) : (
         <div className="mt-6 overflow-x-auto">

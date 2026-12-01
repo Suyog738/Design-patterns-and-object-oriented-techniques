@@ -1,4 +1,9 @@
-const API_BASE_URL = "http://127.0.0.1:8000";
+// One base URL for every REST call; every resource path starts with /api.
+export const API_BASE_URL: string =
+  import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+
+// Dashboard WebSocket (UI only; devices never connect here).
+export const WS_URL = `${API_BASE_URL.replace(/^http/, "ws")}/api/ws`;
 
 export interface HealthResponse {
   status: string;
@@ -398,16 +403,7 @@ export async function fetchActuatorExecutions(
   );
 }
 
-export async function applyActuatorCommand(
-  deviceId: string,
-  command: string,
-  payload: Record<string, unknown> = {},
-): Promise<void> {
-  await request<void>(`/api/actuators/${deviceId}/apply`, {
-    method: "POST",
-    body: JSON.stringify({ command, payload }),
-  });
-}
+
 
 /* ---------------- Commands ---------------- */
 

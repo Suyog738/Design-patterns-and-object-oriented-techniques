@@ -32,36 +32,3 @@ def list_executions(
     return ActuatorService(db).list_executions(limit)
 
 
-# Demo endpoint until Phase 10 (Command).
-@router.post(
-    "/{device_id}/apply",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-def apply_command(
-    device_id: UUID,
-    request: ApplyCommandRequest,
-    db: Session = Depends(get_db),
-):
-    service = ActuatorService(db)
-
-    try:
-        service.apply(
-            device_id,
-            request.command,
-            request.payload,
-        )
-    except LookupError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
-        ) from exc
-    except ActuatorPolicyError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc

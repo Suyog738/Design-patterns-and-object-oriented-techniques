@@ -6,6 +6,7 @@ import {
   type LocationDto,
   type LocationOverview,
 } from "../services/api";
+import { subscribeToEvents } from "../services/realtime";
 
 function getActuatorStateStyle(state: string | null | undefined) {
   switch (state?.toLowerCase()) {
@@ -130,6 +131,44 @@ export default function OverviewPanel() {
     };
   }, [locationId]);
 
+    // Live updates: patch zone readings in place; refetch when a state changes.
+  useEffect(
+    () =>
+      subscribeToEvents((event) => {
+        if (event.type === "actuator.state_changed") {
+          setRefreshCount((count) => count + 1);
+          return;
+        }
+
+        if (event.type !== "reading.created" || !event.payload.zone_id) return;
+
+        const frame = event.payload;
+
+        setOverview((current) =>
+          current && {
+            ...current,
+            zones: current.zones.map((zone) =>
+              zone.id !== frame.zone_id
+                ? zone
+                : {
+                    ...zone,
+                    latest_readings: zone.latest_readings.map((reading) =>
+                      reading.device_id === frame.device_id
+                        ? {
+                            ...reading,
+                            value: frame.value,
+                            unit: frame.unit,
+                            recorded_at: frame.recorded_at,
+                          }
+                        : reading,
+                    ),
+                  },
+            ),
+          },
+        );
+      }),
+    [],
+  );
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">

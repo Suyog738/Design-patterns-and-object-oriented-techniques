@@ -7,6 +7,7 @@ import {
   type LocationDto,
   type ZoneDto,
 } from "../../services/api";
+import { subscribeToEvents, useConnectionStatus } from "../../services/realtime";
 
 const POLL_MS = 5000;
 
@@ -24,6 +25,7 @@ export default function EventFeed() {
   const [zoneId, setZoneId] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
+  const live = useConnectionStatus() === "connected";
 
   // Load locations once.
   useEffect(() => {
@@ -88,13 +90,32 @@ export default function EventFeed() {
     };
 
     poll();
-    const intervalId = window.setInterval(poll, POLL_MS);
+    const intervalId = live ? undefined : window.setInterval(poll, POLL_MS);
 
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [locationId, zoneId]);
+  }, [locationId, zoneId, live]);
+
+    // Pushed alerts: prepend if they match the current filter.
+  useEffect(
+    () =>
+      subscribeToEvents((event) => {
+        if (event.type !== "alert.created") return;
+
+        const alert = event.payload;
+        if (locationId && alert.location_id !== locationId) return;
+        if (zoneId && alert.zone_id !== zoneId) return;
+
+        setAlerts((current) =>
+          current.some((a) => a.id === alert.id)
+            ? current
+            : [alert, ...current].slice(0, 50),
+        );
+      }),
+    [locationId, zoneId],
+  );
 
   function handleLocationChange(value: string) {
     setLocationId(value);
@@ -113,7 +134,9 @@ export default function EventFeed() {
         <div>
           <h3 className="text-lg font-semibold text-emerald-700">Events</h3>
           <p className="mt-1 text-sm text-slate-500">
-            Active alerts from the event bus. Refreshes every 5 seconds.
+                        {live
+              ? "Active alerts, pushed live over the WebSocket."
+              : "Active alerts. Socket down, polling every 5 seconds."}
           </p>
         </div>
       </div>
